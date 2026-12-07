@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **`cf contests`** lists the contests running now as well as those to come, and finds past
+  ones: by words in their number and name (`cf contests edu 196`), `--past`, and their
+  kind with `-t` as in `cf pick` (`div1`-`div4`, `edu`, `global`; `!edu` leaves it out).
+  Logged in or with `--handle`, it shows how many problems you solved in each, in color,
+  and `--unplayed` / `--unsolved` pick contests for a virtual one. In a terminal it is a
+  menu, filtered as you type, that gets, lists, opens or races the contest picked, or
+  starts a virtual one in the browser, each beside the command that does the same;
+  otherwise a table (`-n` rows).
+- **Menus** filtered by typing keep the items with every word typed in their label, and
+  none when nothing matches (it used to show them all); labels too long for the terminal
+  are cut short, so their values stay in view.
+
 ## 1.0.0 (2026-10)
 
 A new cf-tool: it no longer follows the Go cf-tool's model, and needs no setup.

@@ -51,7 +51,7 @@ failed test comes with it, as Codeforces keeps it, and is saved for `cf test`:
 | `cf status [submission]` | your submissions, or one with the test it failed |
 | `cf stress` | random tests until your code and a brute force disagree |
 | `cf race 2050` | count down to the start, then get the problems |
-| `cf open` / `cf problems` / `cf contests` | the problem in the browser, a contest's problems, upcoming contests |
+| `cf open` / `cf problems` / `cf contests` | the problem in the browser, a contest's problems, contests coming up and past ones, with your progress |
 | `cf pick -r 1600 -t dp` | a random problem you haven't solved |
 | `cf new` / `cf listen` | a code file from your starter code; problems from Competitive Companion |
 | `cf pull` / `cf clone` | download the code of your (or anyone's) submissions |
