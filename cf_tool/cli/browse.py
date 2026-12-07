@@ -42,13 +42,20 @@ def actions(contest: Contest, now: float, host: str) -> list[Action]:
     return found
 
 
-def _row(contest: Contest, now: float, progress: dict[int, Progress] | None) -> tuple:
-    note, color = "", ""
-    if progress is not None and contests.state(contest, now) != contests.UPCOMING:
-        mine = progress.get(contest.id, Progress())
-        note, color = mine.text, mine.color
-    label = f"{contest.id}  {contest.name}"
-    return ui.row(label, views.contest_when(contest, now), note, color), contest.id
+def _rows(found: list[Contest], now: float, progress: dict[int, Progress] | None) -> list:
+    """A menu row per contest: its number and name, when it is (padded, so
+    the notes line up), and your progress in it once it began."""
+    whens = [views.contest_when(contest, now) for contest in found]
+    width = max(map(len, whens), default=0)
+    rows = []
+    for contest, when in zip(found, whens):
+        note, color = "", ""
+        if progress is not None and contests.state(contest, now) != contests.UPCOMING:
+            mine = progress.get(contest.id, Progress())
+            note, color = mine.text, mine.color
+        label = f"{contest.id}  {contest.name}"
+        rows.append((ui.row(label, when.ljust(width), note, color), contest.id))
+    return rows
 
 
 def _action(contest: Contest, now: float, host: str) -> Action | None:
@@ -77,7 +84,7 @@ def _pick(
         ui.plain("No contest matches that.")
         return None
     by_id = {contest.id: contest for contest in found}
-    rows = [_row(contest, now, progress()) for contest in found]
+    rows = _rows(found, now, progress())
     last = found[0].id
     while True:
         try:
@@ -107,7 +114,7 @@ def menu(
         return _pick(found, title, now, host, progress)
     by_id = {contest.id: contest for contest in found}
     running = any(contests.state(contest, now) == contests.RUNNING for contest in found)
-    rows: list = [_row(contest, now, progress() if running else None) for contest in found]
+    rows: list = _rows(found, now, progress() if running else None)
     if not found:
         rows.append(ui.Heading("No contest is scheduled right now."))
     rows += [ui.Heading(""), ("Past contests…", PAST)]
