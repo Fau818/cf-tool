@@ -86,6 +86,14 @@ class Progress:
         """Submitted to, but not all solved (or the total isn't known)."""
         return self.submitted and (self.total is None or self.solved < self.total)
 
+    @property
+    def standing(self) -> str:
+        """ "solved": every problem solved; "unsolved": submitted to, not all
+        solved; "unplayed": never submitted to."""
+        if not self.submitted:
+            return "unplayed"
+        return "unsolved" if self.unsolved else "solved"
+
 
 def problem_indexes(problems: Iterable[ProblemsetProblem]) -> dict[int, set[str]]:
     """The problemset's problems by contest: {2050: {"A", "B", ...}}."""
@@ -134,7 +142,8 @@ def choose(
       whose number and name have them all; past, or which: those over
     - tags: of every kind wanted, of none written "!kind"
     - which "unplayed": you never submitted to it; "unsolved": you did, but
-      haven't solved every problem (progress: yours, by contest id)"""
+      haven't solved every problem; "solved": you solved them all (progress:
+      yours, by contest id)"""
     if past or which:
         states = {FINISHED}
     elif words:
@@ -149,7 +158,6 @@ def choose(
         if state(c, now) in states
         and has_words(c, words)
         and tags_fit(kinds(c.name), wanted, avoided)
-        and (which != "unplayed" or not mine.get(c.id, Progress()).submitted)
-        and (which != "unsolved" or mine.get(c.id, Progress()).unsolved)
+        and (not which or mine.get(c.id, Progress()).standing == which)
     ]
     return sorted(found, key=lambda c: _order(c, now))

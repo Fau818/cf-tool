@@ -1,6 +1,7 @@
 """cf contests' menu: the contests found, then what to do with the one picked,
 each action beside the command that does the same (so the menu teaches the
-commands). Esc goes back a level, and leaves from the first."""
+commands). The contests over are narrowed first, by your progress in them.
+Esc goes back a level, and leaves from the first."""
 
 from __future__ import annotations
 
@@ -13,6 +14,15 @@ from cf_tool.contests import Progress
 from cf_tool.workspace import Target
 
 PAST = -1  # the first level's item that lists the contests over
+
+# what the contests over can be narrowed to, once whose progress is known:
+# (contests.choose's which, label, what it means, in the color of its progress)
+STANDINGS = [
+    ("", "All", "", ""),
+    ("solved", "Solved", "every problem solved", ui.SUCCESS),
+    ("unsolved", "Attempted", "submitted, not all solved", ui.WARNING),
+    ("unplayed", "Not attempted", "never submitted", ui.MUTED),
+]
 
 Picked = tuple[Contest, "Action"]
 
@@ -97,6 +107,41 @@ def _pick(
             return by_id[last], action
 
 
+def _past(
+    over: list[Contest],
+    who: str,
+    now: float,
+    host: str,
+    progress: Callable[[], dict[int, Progress] | None],
+) -> Picked | None:
+    """A contest over and an action for it, after a choice of which of them:
+    all, those you solved, those you attempted, those you never attempted
+    (a choice made only when whose progress is known). None on Esc there."""
+    mine = progress()
+    if mine is None:
+        return _pick(over, f"Past contests · {who}", now, host, progress)
+    narrowed = {
+        which: contests.choose(over, now, past=True, which=which, progress=mine)
+        for which, *_ in STANDINGS
+    }
+    width = len(str(len(over)))
+    rows = [
+        (ui.row(label, str(len(narrowed[which])).rjust(width), about, color), which)
+        for which, label, about, color in STANDINGS
+    ]
+    last = ""
+    while True:
+        try:
+            last = ui.select(f"Past contests · {who}", rows, default=last)
+        except ui.Canceled:
+            return None  # NOTE: Esc: back to the first level
+        label = next(label for which, label, *_ in STANDINGS if which == last)
+        shown = f"Past contests · {label.lower()} · {who}" if last else f"Past contests · {who}"
+        picked = _pick(narrowed[last], shown, now, host, progress)
+        if picked is not None:
+            return picked
+
+
 def menu(
     found: list[Contest],
     *,
@@ -109,7 +154,8 @@ def menu(
     """A contest and what to do with it, picked from found; None when left
     with Esc. progress() gives yours by contest id (None: whose isn't known).
     With past (cf contests alone): found are the contests upcoming and
-    running, and the list ends in "Past contests…", which lists past()."""
+    running, and the list ends in "Past contests…", which lists past(), all
+    of them or those you solved, attempted, or never attempted."""
     title = f"Codeforces contests · {who}"
     if past is None:
         return _pick(found, title, now, host, progress)
@@ -126,7 +172,7 @@ def menu(
         except ui.Canceled:
             return None  # NOTE: Esc on the first level: done, quietly
         if last == PAST:
-            picked = _pick(past(), f"Past contests · {who}", now, host, progress)
+            picked = _past(past(), who, now, host, progress)
         else:
             action = _action(by_id[last], now, host)
             picked = (by_id[last], action) if action is not None else None

@@ -138,6 +138,10 @@ def test_unplayed_and_unsolved():
     assert ids(unplayed) == [2295, 2289]
     unsolved = contests.choose(LIST, NOW, which="unsolved", progress=progress)
     assert ids(unsolved) == [2283, 1]  # NOTE: 1's total isn't known: a submission counts
+    assert ids(contests.choose(LIST, NOW, which="solved", progress=progress)) == [2290]
+    standings = [p.standing for p in (Progress(7, 7, True), Progress(0, 7, True), Progress())]
+    assert standings == ["solved", "unsolved", "unplayed"]
+    assert Progress(3, None, True).standing == "unsolved"  # NOTE: not known to be all
     assert ids(contests.choose(LIST, NOW, which="unsolved", tags=["edu"], progress=progress)) == [
         2283
     ]

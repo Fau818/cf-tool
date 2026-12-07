@@ -8,8 +8,9 @@
   Logged in or with `--handle`, it shows how many problems you solved in each, in color,
   and `--unplayed` / `--unsolved` pick contests for a virtual one. In a terminal it is a
   menu, filtered as you type, that gets, lists, opens or races the contest picked, or
-  starts a virtual one in the browser, each beside the command that does the same;
-  otherwise a table (`-n` rows).
+  starts a virtual one in the browser, each beside the command that does the same; its
+  past contests can be narrowed to those you solved, attempted or never attempted.
+  Otherwise a table (`-n` rows).
 - **Menus** filtered by typing keep the items with every word typed in their label, and
   none when nothing matches (it used to show them all); labels too long for the terminal
   are cut short, so their values stay in view.

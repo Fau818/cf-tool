@@ -97,8 +97,9 @@ problemset doesn't have the contest's problems). To pick a virtual contest,
 `cf contests --unplayed -t div2` lists the Div. 2 rounds you never submitted to, and
 `--unsolved` those you didn't finish.
 
-In a terminal, the contests come as a menu: type to filter by words (on its first level,
-`Past contests…` lists the ones over), Enter picks one, Esc goes back. Each action shows
+In a terminal, the contests come as a menu: type to filter by words, Enter picks one, Esc
+goes back. On its first level, `Past contests…` lists the ones over: all of them, or, when
+it knows whose progress to show, those you solved, attempted or never attempted. Each action shows
 the command that does the same: get its problems (`cf get`), list them (`cf problems`),
 open it (`cf open`), count down to one coming up (`cf race`), or start a virtual one in the
 browser, where Codeforces asks for the start time and the rules: confirm them there.

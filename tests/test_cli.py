@@ -961,12 +961,11 @@ def contests_menu(contest_list, monkeypatch):
 
 
 def test_contests_menu_past_then_virtual(contests_menu, home):
-    contests_menu["answers"] = [by_label("Past contests"), 2283, by_label("virtual")]
+    contests_menu["answers"] = [by_label("Past contests"), "", 2283, by_label("virtual")]
     result = run("contests")
     assert result.exit_code == 0, result.output
-    (first, rows, filtered), (past, past_rows, past_filtered), (_, actions, _) = contests_menu[
-        "asked"
-    ]
+    asked = contests_menu["asked"]
+    (first, rows, filtered), _, (past, past_rows, past_filtered), (_, actions, _) = asked
     assert first == "Codeforces contests · tourist" and not filtered and past_filtered
     assert rows[0].startswith("2300  Codeforces Round (Div. 3)\x1f")
     assert rows[-1] == "Past contests…" and len(past_rows) == 3
@@ -984,17 +983,59 @@ def test_contests_menu_past_then_virtual(contests_menu, home):
 
 def test_contests_menu_escape_goes_back_then_out(contests_menu):
     esc = ui.Canceled
-    contests_menu["answers"] = [by_label("Past contests"), 2290, esc, esc, esc, esc]
+    contests_menu["answers"] = [by_label("Past contests"), "unplayed", 2290, esc, esc, esc, esc]
     result = run("contests")
     assert result.exit_code == 0 and "Canceled" not in result.output
     titles = [message for message, _, _ in contests_menu["asked"]]
     assert titles == [
         "Codeforces contests · tourist",
-        "Past contests · tourist",
+        "Past contests · tourist",  # NOTE: which of them
+        "Past contests · not attempted · tourist",
         "2290 Codeforces Round 1090 (Div. 2)",  # NOTE: Esc: back to the list
+        "Past contests · not attempted · tourist",  # NOTE: Esc: back to which of them
         "Past contests · tourist",  # NOTE: Esc: back to the first level
         "Codeforces contests · tourist",  # NOTE: Esc: out
     ]
+
+
+def test_contests_menu_narrows_the_past_by_your_progress(contests_menu):
+    lists = {}
+
+    def remember(which):
+        def answer(message, options):
+            lists[which] = [value for _, value in options]
+            raise ui.Canceled()  # NOTE: back to which of them
+
+        return answer
+
+    esc = ui.Canceled
+    contests_menu["answers"] = [by_label("Past contests")]
+    for which in ("", "solved", "unsolved", "unplayed"):
+        contests_menu["answers"] += [which, remember(which)]
+    contests_menu["answers"] += [esc, esc]
+    assert run("contests").exit_code == 0
+    assert lists == {
+        "": [2290, 2289, 2283],
+        "solved": [2289],
+        "unsolved": [2283],
+        "unplayed": [2290],
+    }
+    message, rows, filtered = contests_menu["asked"][1]
+    assert message == "Past contests · tourist" and not filtered
+    assert [row.split("\x1f") for row in rows] == [
+        ["All", "3", "", ""],
+        ["Solved", "1", "every problem solved", ui.SUCCESS],
+        ["Attempted", "1", "submitted, not all solved", ui.WARNING],
+        ["Not attempted", "1", "never submitted", ui.MUTED],
+    ]
+
+
+def test_contests_menu_without_a_handle_lists_every_past_contest(contests_menu, contest_list):
+    contest_list.session.handle = ""
+    contests_menu["answers"] = [by_label("Past contests"), ui.Canceled, ui.Canceled]
+    assert run("contests").exit_code == 0
+    titles = [message for message, _, _ in contests_menu["asked"]]
+    assert titles[1] == "Past contests · not logged in" and contests_menu["asked"][1][2]
 
 
 def test_contests_menu_reads_no_progress_it_wont_show(contests_menu, contest_list):
