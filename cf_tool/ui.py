@@ -121,13 +121,19 @@ def dim(message: str) -> None:
 cyan, green, yellow, red = info, success, warn, error
 
 
-def row(label: str, value: str = "", note: str = "") -> str:
+def row(label: str, value: str = "", note: str = "", note_color: str = "") -> str:
     """A menu item that shows a setting: its label, its current value (in a
-    quieter color, lined up with the others) and a note ("recommended")."""
-    return f"{label}{_FIELD}{value}{_FIELD}{note}"
+    quieter color, lined up with the others) and a note ("recommended"),
+    green unless note_color names another color (SUCCESS, WARNING, MUTED)."""
+    return _FIELD.join((label, value, note, note_color))
 
 
 _FIELD = "\x1f"  # NOTE: between a row's parts; select() lays them out
+
+
+def _parts(label: str) -> list[str]:
+    """A row()'s label, value, note and note color."""
+    return (label.split(_FIELD) + ["", "", ""])[:4]
 
 
 @contextlib.contextmanager
@@ -243,8 +249,8 @@ def _laid_out(labels: Sequence[str]) -> list[str]:
     laid = []
     for label in labels:
         if _FIELD in label:
-            name, value, note = label.split(_FIELD)
-            label = name + " " * (width - cell_len(name)) + _FIELD + value + _FIELD + note
+            name, rest = label.split(_FIELD, 1)
+            label = name + " " * (width - cell_len(name)) + _FIELD + rest
         laid.append(label)
     return laid
 
@@ -253,30 +259,68 @@ def _plain_row(label: str) -> str:
     """A laid-out row as plain text (off a terminal)."""
     if _FIELD not in label:
         return label
-    name, value, note = label.split(_FIELD)
+    name, value, note, _ = _parts(label)
     return f"{name}   {value}" + (f"  ({note})" if note else "")
 
 
 def _styled_rows(control) -> None:
     """Draw row() parts in their colors: the value quiet (bright under the
-    pointer), the note green."""
+    pointer), the note green or in its own color."""
     original = control.text  # NOTE: the bound _get_choice_tokens, taken at construction
 
     def tokens():
+        if not control.choice_count:
+            return []  # NOTE: nothing matches what was typed
         drawn = []
         for style, text in original():
             if _FIELD not in text:
                 drawn.append((style, text))
                 continue
-            name, value, note = text.split(_FIELD)
+            name, value, note, color = _parts(text)
             on = "highlighted" in style
             drawn.append((style, name + "   "))
             drawn.append(("class:value-on" if on else "class:value", value))
             if note:
-                drawn.append(("class:note", f"  {note}"))
+                drawn.append((f"fg:{styled(color)}" if color else "class:note", f"  {note}"))
         return drawn
 
     control.text = tokens
+
+
+def _filter_by_words(control) -> None:
+    """Typing keeps the items whose label (a row()'s first part, not its
+    value or note) has every word typed, in any order and letter case.
+    questionary's own filter looks for the text typed as one piece, and
+    shows every item again when none has it: here the list is then empty,
+    and Enter picks nothing."""
+
+    class WordFiltered(type(control)):
+        @property
+        def filtered_choices(self):
+            typed = self.search_filter or ""
+            cached = getattr(self, "_cf_filtered", None)
+            if cached is None or cached[0] != typed:
+                words = typed.lower().split()
+                kept = [
+                    c
+                    for c in self.choices
+                    if all(w in str(c.title).split(_FIELD)[0].lower() for w in words)
+                ]
+                self._cf_filtered = cached = (typed, kept)
+            self.found_in_search = bool(cached[1])
+            return cached[1]
+
+        def select_next(self) -> None:
+            if self.choice_count:
+                super().select_next()
+
+        def select_previous(self) -> None:
+            if self.choice_count:
+                super().select_previous()
+
+    # NOTE: filtered_choices is a property of InquirerControl's, so it is
+    # \     replaced in a subclass (tests/test_ui.py checks it is still there)
+    control.__class__ = WordFiltered
 
 
 def _enter_picks(control):
@@ -289,6 +333,8 @@ def _enter_picks(control):
 
     @bindings.add(Keys.ControlM, eager=True)
     def _(event) -> None:
+        if not control.choice_count:
+            return  # NOTE: nothing matches what was typed
         choice = control.get_pointed_at()
         if isinstance(choice.title, str) and _FIELD in choice.title:
             choice.title = choice.title.split(_FIELD)[0].rstrip()
@@ -364,6 +410,8 @@ def select(
     for control in app.layout.find_all_controls():
         if isinstance(control, InquirerControl):
             control.selected_options.clear()
+            if search:
+                _filter_by_words(control)
             _styled_rows(control)
             app.key_bindings = merge_key_bindings([app.key_bindings, _enter_picks(control)])
     answer = _ask(question)
