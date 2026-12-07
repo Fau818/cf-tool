@@ -18,7 +18,7 @@ import sys
 from dataclasses import dataclass
 from typing import Callable, Iterator, Sequence, TypeVar
 
-from rich.cells import cell_len
+from rich.cells import cell_len, set_cell_size
 from rich.console import Console
 from rich.errors import LiveError
 from rich.text import Text
@@ -242,14 +242,22 @@ def choose_index(count: int, default: int = 0) -> int:
 
 def _laid_out(labels: Sequence[str]) -> list[str]:
     """Menu labels with their row() parts lined up: each label padded to the
-    longest, then its value, then its note."""
-    width = max(
-        (cell_len(label.split(_FIELD)[0]) for label in labels if _FIELD in label), default=0
+    longest, then its value, then its note. A label too long to leave the
+    value and note room on the console's line is cut short (…)."""
+    rows = [_parts(label) for label in labels if _FIELD in label]
+    longest = max((cell_len(name) for name, *_ in rows), default=0)
+    tail = max(
+        (cell_len(value) + (cell_len(note) + 2 if note else 0) for _, value, note, _ in rows),
+        default=0,
     )
+    # NOTE: room for the pointer, a shortcut ("12) ") and the gaps
+    width = min(longest, max(console.width - tail - 12, 24))
     laid = []
     for label in labels:
         if _FIELD in label:
             name, rest = label.split(_FIELD, 1)
+            if cell_len(name) > width:
+                name = set_cell_size(name, width - 1) + "…"
             label = name + " " * (width - cell_len(name)) + _FIELD + rest
         laid.append(label)
     return laid
@@ -287,6 +295,11 @@ def _styled_rows(control) -> None:
     control.text = tokens
 
 
+def _label_of(choice) -> str:
+    """A menu item's label as given (not cut short), without a row()'s value and note."""
+    return getattr(choice, "cf_label", None) or str(choice.title).split(_FIELD)[0].rstrip()
+
+
 def _filter_by_words(control) -> None:
     """Typing keeps the items whose label (a row()'s first part, not its
     value or note) has every word typed, in any order and letter case.
@@ -301,11 +314,7 @@ def _filter_by_words(control) -> None:
             cached = getattr(self, "_cf_filtered", None)
             if cached is None or cached[0] != typed:
                 words = typed.lower().split()
-                kept = [
-                    c
-                    for c in self.choices
-                    if all(w in str(c.title).split(_FIELD)[0].lower() for w in words)
-                ]
+                kept = [c for c in self.choices if all(w in _label_of(c).lower() for w in words)]
                 self._cf_filtered = cached = (typed, kept)
             self.found_in_search = bool(cached[1])
             return cached[1]
@@ -337,7 +346,7 @@ def _enter_picks(control):
             return  # NOTE: nothing matches what was typed
         choice = control.get_pointed_at()
         if isinstance(choice.title, str) and _FIELD in choice.title:
-            choice.title = choice.title.split(_FIELD)[0].rstrip()
+            choice.title = _label_of(choice)
         control.is_answered = True
         event.app.exit(result=choice.value)
 
@@ -359,6 +368,7 @@ def select(
     Fallback: numbered list + index typing (keeps choose_index patchable).
     """
     options = [c for c in choices if not isinstance(c, Heading)]
+    given = [c[0].split(_FIELD)[0] for c in options]  # NOTE: typing filters these, uncut
     labels = iter(_laid_out([c[0] for c in options]))
     laid = [c if isinstance(c, Heading) else (next(labels), c[1]) for c in choices]
     options = [c for c in laid if not isinstance(c, Heading)]
@@ -380,15 +390,14 @@ def select(
     from questionary.prompts.common import InquirerControl
 
     shortcuts = not search and len(options) <= MAX_SHORTCUTS
-    q_choices = [
-        (
-            questionary.Separator(c.text)
-            if isinstance(c, Heading)
-            else questionary.Choice(title=c[0], value=c[1])
-        )
-        # a filtered list has no groups left to head
-        for c in (options if search else laid)
-    ]
+    q_choices = []
+    names = iter(given)
+    for c in options if search else laid:  # NOTE: a filtered list has no groups left to head
+        if isinstance(c, Heading):
+            q_choices.append(questionary.Separator(c.text))
+            continue
+        q_choices.append(questionary.Choice(title=c[0], value=c[1]))
+        q_choices[-1].cf_label = next(names)  # type: ignore[attr-defined]
     question = questionary.select(
         message,
         choices=q_choices,

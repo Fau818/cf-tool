@@ -237,6 +237,21 @@ def test_a_row_s_note_color_is_not_text_off_a_terminal(monkeypatch, capsys):
     ]
 
 
+def test_a_label_too_long_for_the_line_is_cut_but_still_found(monkeypatch):
+    from rich.console import Console
+
+    monkeypatch.setattr(ui, "console", Console(width=60))
+    name = "2268  Codeforces Round 1060 (Div. 1 + Div. 2, based on a long olympiad name)"
+    rows = [(ui.row("4  Codeforces Beta Round #4", "Jan 1 2010", "1/3"), 4)] + [
+        (ui.row(name, "Nov 3 2026", "0/8"), 2268)
+    ]
+    laid = [label.split("\x1f")[0] for label in ui._laid_out([label for label, _ in rows])]
+    assert laid[1].endswith("…") and len(laid[0]) == len(laid[1]) == 60 - 15 - 12
+    answer, control = run_menu(monkeypatch, "olympiad\r", choices=rows, search=True)
+    assert answer == 2268  # NOTE: typing searches the whole label
+    assert control.get_pointed_at().title == name  # NOTE: the answer line shows it whole
+
+
 def test_marks_survive_an_output_without_them():
     # NOTE: Windows writes to a pipe in its code page (cp1252 has no ✓)
     code = "from cf_tool import ui; ui.success('done')"
