@@ -1106,6 +1106,11 @@ def test_complete_commands():
     assert _completions([], "su") == ["submit"]
 
 
+def test_complete_contest_kinds():
+    assert _completions(["contests", "-t"], "d") == ["div1", "div2", "div3", "div4"]
+    assert _completions(["contests", "--past", "-t"], "!e") == ["!edu"]
+
+
 def test_complete_problems_and_tests(contest, monkeypatch):
     monkeypatch.chdir(contest["work"] / "2050")
     assert _completions(["test"], "") == ["a", "b", "2050"]
