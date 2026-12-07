@@ -129,6 +129,12 @@ class Target:
     def submit_url(self, host: str) -> str:
         return f"{self._base(host)}/submit"
 
+    def virtual_url(self, host: str) -> str:
+        """Where a virtual contest starts (the contest page's "Start virtual
+        contest" button); Codeforces asks there when, alone or as a team, and
+        to agree to the rules."""
+        return f"{self._base(host)}/virtual"
+
     def my_url(self, host: str) -> str:
         """Your submissions to the contest."""
         if self.kind == "acmsguru":

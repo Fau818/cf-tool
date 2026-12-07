@@ -210,8 +210,9 @@ def test_contests_are_cached(client):
         return {"status": "OK", "result": contests}
 
     client.gw.get_json = get_json
-    assert [c.name for c in client.contests()] == ["Soon", "Later"]
-    assert [c.name for c in client.contests()] == ["Soon", "Later"]
+    names = ["Later", "Soon", "Old", "Started since caching"]  # NOTE: all of them
+    assert [c.name for c in client.contests()] == names
+    assert [c.name for c in client.contests()] == names
     assert calls == [f"{HOST}/api/contest.list?gym=false"]  # NOTE: once
 
 
@@ -292,6 +293,10 @@ def test_solved_and_problemset(client, tmp_path, monkeypatch):
     (problem,) = client.problemset()
     assert (problem.id, problem.rating, problem.tags) == ("4A", 800, ("math",))
     assert client.solved("me") == {(4, "A")}
+    assert {c: (t.solved, t.submitted) for c, t in client.tried("me").items()} == {
+        4: ({"A"}, {"A"}),
+        5: (set(), {"B"}),
+    }
     assert (tmp_path / "state" / "problemset.json").is_file()  # NOTE: kept for a day
 
 

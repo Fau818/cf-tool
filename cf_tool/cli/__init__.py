@@ -93,7 +93,7 @@ SHORT_HELP = {
     "race": "Count down to a contest, then get its problems",
     "open": "Open a problem, the standings, or a submission",
     "problems": "A contest's problems and how many solved them",
-    "contests": "Upcoming contests",
+    "contests": "Contests on now and coming up, past ones, your progress",
     "pick": "A random unsolved problem to practice on",
     "stress": "Random tests until your code and a brute force differ",
     "listen": "Receive problems from Competitive Companion",

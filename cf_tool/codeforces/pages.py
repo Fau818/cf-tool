@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import html as html_lib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from bs4 import BeautifulSoup, Comment
@@ -756,12 +756,32 @@ def parse_problemset(result: dict) -> list[ProblemsetProblem]:
     ]
 
 
+@dataclass
+class Tried:
+    """A user's problems of one contest, by index: those solved, and those
+    submitted to at all."""
+
+    solved: set[str] = field(default_factory=set)
+    submitted: set[str] = field(default_factory=set)
+
+
+def parse_tried(result: list) -> dict[int, Tried]:
+    """An API user.status result by contest id: the problems solved
+    (accepted, during the contest or after) and those submitted to."""
+    found: dict[int, Tried] = {}
+    for sub in result:
+        problem = sub.get("problem") if isinstance(sub, dict) else None
+        if not isinstance(problem, dict) or "contestId" not in problem or "index" not in problem:
+            continue
+        tried = found.setdefault(int(problem["contestId"]), Tried())
+        tried.submitted.add(str(problem["index"]))
+        if sub.get("verdict") == "OK":
+            tried.solved.add(str(problem["index"]))
+    return found
+
+
 def parse_solved(result: list) -> set[tuple[int, str]]:
     """(contest id, index) of every problem an API user.status result shows accepted."""
     return {
-        (int(sub["problem"]["contestId"]), str(sub["problem"]["index"]))
-        for sub in result
-        if isinstance(sub, dict)
-        and sub.get("verdict") == "OK"
-        and "contestId" in sub.get("problem", {})
+        (contest, index) for contest, tried in parse_tried(result).items() for index in tried.solved
     }

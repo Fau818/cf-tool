@@ -87,3 +87,35 @@ def test_submission_lines_for_a_pipe():
     text = render(views.submission_panel(sub, boxed=False))
     assert "status: Accepted" in text and "│" not in text  # NOTE: what CP Editor looks for
     assert "│" in render(views.submission_panel(sub))
+
+
+def test_contest_times_by_state():
+    from datetime import datetime
+
+    from cf_tool.codeforces.pages import Contest
+
+    start = datetime(2025, 11, 1, 14, 35).timestamp()
+    upcoming = Contest(1, "Soon", int(start), 7200, "BEFORE")
+    assert views.contest_times(upcoming, start - 3600) == ("Sat Nov 1 14:35", "1 h 0 min")
+    assert views.contest_when(upcoming, start - 3600) == "Sat Nov 1 14:35, in 1 h 0 min"
+    running = Contest(2, "Now", int(start), 7200, "CODING")
+    assert views.contest_times(running, start + 600) == ("Sat Nov 1 14:35", "1 h 50 min left")
+    assert views.contest_when(running, start + 600) == "1 h 50 min left"
+    over = Contest(3, "Over", int(start), 7200, "FINISHED")
+    assert views.contest_times(over, start + 9e7) == ("Sat Nov 1 2025", "")  # NOTE: its year
+    assert views.contest_when(over, start + 9e7) == "Sat Nov 1 2025"
+
+
+def test_contests_table_columns():
+    from cf_tool.codeforces.pages import Contest
+    from cf_tool.contests import Progress
+
+    over = [Contest(3, "Over", 0, 7200, "FINISHED"), Contest(4, "Over too", 0, 7200, "FINISHED")]
+    progress = {3: Progress(2, 5, True)}
+    text = render(views.contests_table(over, 9e9, progress))
+    header = text.splitlines()[1]
+    assert "starts" in header and " in " not in header and "solved" in header  # NOTE: no wait
+    assert "2/5" in text and "–" in text
+    soon = Contest(5, "Soon", 10**10, 7200, "BEFORE")
+    text = render(views.contests_table([soon, *over], 9e9))
+    assert " in " in text.splitlines()[1] and "solved" not in text

@@ -1,17 +1,21 @@
 """Commands for problems and contests: get, race, new, listen, pick,
-problems, contests, open."""
+problems, contests (its menu: browse.py), open."""
 
 from __future__ import annotations
 
+import functools
 import re
 import time
 from pathlib import Path
+from typing import Callable
 
 import click
 from rich.table import Table
 from rich.text import Text
 
-from cf_tool import languages, listen as listen_module, ui, views, workspace
+from cf_tool import contests as contests_module, languages, listen as listen_module, ui, views
+from cf_tool import workspace
+from cf_tool.cli import browse
 from cf_tool.cli.common import (
     cf_command,
     client,
@@ -24,6 +28,7 @@ from cf_tool.cli.common import (
     write_starter,
 )
 from cf_tool.cli.completion import complete_contests, complete_languages, complete_problems
+from cf_tool.codeforces.pages import Contest
 from cf_tool.errors import CFError
 from cf_tool.workspace import Target
 
@@ -128,7 +133,12 @@ def race(specs: tuple[str, ...], language: str | None) -> None:
     target = target_of(specs)
     if not target.contest:
         raise CFError("Which contest? Like cf race 2050")
-    key = starter_language(language)  # NOTE: asked now, not when the contest starts
+    race_to(target, starter_language(language))  # NOTE: asked now, not at the start
+
+
+def race_to(target: Target, key: str) -> None:
+    """Count down to target's contest, then open its problems and set them up
+    with starter code in language key."""
     contest = Target(target.kind, target.contest, "", target.group)
     ui.line(("Waiting for ", "cyan"), (contest.label, "bold"))
     client().race(contest)
@@ -324,31 +334,184 @@ def pick(
 @cf_command
 def problems(specs: tuple[str, ...]) -> None:
     """A contest's problems, with how many solved each (yours marked)."""
-    target = target_of(specs)
+    show_problems(target_of(specs))
+
+
+def show_problems(target: Target) -> None:
     ui.console.print(views.problems_table(client().problem_rows(target)))
 
 
+def _kinds(ctx, param, incomplete: str):
+    from cf_tool.cli.completion import words
+
+    return words(incomplete, [*contests_module.KINDS, *(f"!{k}" for k in contests_module.KINDS)])
+
+
+def _known_kinds(ctx, param, value: tuple[str, ...]) -> tuple[str, ...]:
+    for tag in value:
+        if tag.lower().removeprefix("!") not in contests_module.KINDS:
+            kinds = ", ".join(contests_module.KINDS)
+            raise click.BadParameter(f"{tag!r} is none of {kinds} (or !kind: not of it)")
+    return tuple(tag.lower() for tag in value)
+
+
 @click.command()
+@click.argument("words", nargs=-1)
+@click.option("--past", is_flag=True, help="Contests that are over.")
+@click.option(
+    "-t",
+    "--tag",
+    "tags",
+    metavar="KIND",
+    multiple=True,
+    callback=_known_kinds,
+    shell_complete=_kinds,
+    help='div1-div4, edu or global (repeatable); "!edu" for a kind it isn\'t.',
+)
+@click.option("--unplayed", is_flag=True, help="Contests over that you never submitted to.")
+@click.option(
+    "--unsolved", is_flag=True, help="Contests over that you submitted to but didn't finish."
+)
+@click.option("--handle", default="", help="Whose progress (default: yours).")
+@click.option(
+    "-n",
+    "count",
+    metavar="N",
+    type=click.IntRange(min=1),
+    default=20,
+    show_default=True,
+    help="Rows in the table (the menu has every one).",
+)
 @click.option(
     "--ics",
     "ics_path",
     type=click.Path(dir_okay=False),
-    help="Also save them as a calendar file (.ics) to import.",
+    help="Also save the upcoming and running ones as a calendar file (.ics) to import.",
 )
 @cf_command
-def contests(ics_path: str | None) -> None:
-    """Upcoming contests, soonest first."""
+def contests(
+    words: tuple[str, ...],
+    past: bool,
+    tags: tuple[str, ...],
+    unplayed: bool,
+    unsolved: bool,
+    handle: str,
+    count: int,
+    ics_path: str | None,
+) -> None:
+    """Contests on now and coming up, or past ones by words in their names,
+    their kind and your progress: a menu in a terminal, else a table.
+
+    \b
+    cf contests                      on now and coming up (the menu has past ones too)
+    cf contests edu 196              any contest with these words in its number and name
+    cf contests --past -t div2       Div. 2 rounds that are over, newest first
+    cf contests --unplayed -t div2   Div. 2 rounds you never entered: for a virtual one
+    """
+    if unplayed and unsolved:
+        raise CFError("--unplayed or --unsolved: not both")
+    if ics_path and (past or unplayed or unsolved):
+        raise CFError("--ics saves the contests to come: not with --past, --unplayed or --unsolved")
+    which = "unplayed" if unplayed else "unsolved" if unsolved else ""
     c = client()
-    upcoming = c.contests()
-    if not upcoming:
-        ui.plain("No contest is scheduled right now.")
+    handle = handle or c.handle
+    if which and not handle:
+        raise CFError(f"--{which} needs to know whose contests: run cf login, or give --handle")
+    now = time.time()
+    with ui.status("Reading the contests..."):
+        listed = c.contests()
+    progress = _progress_loader(handle)
+    found = contests_module.choose(
+        listed,
+        now,
+        words=words,
+        past=past,
+        tags=tags,
+        which=which,
+        progress=progress() if which else None,
+    )
+    alone = not (words or past or tags or which)
+    if ui.interactive() and not ics_path:
+        if not handle:
+            ui.dim("Not logged in: your progress isn't shown (or give --handle).")
+        picked = browse.menu(
+            found,
+            now=now,
+            host=c.host,
+            who=handle or "not logged in",
+            progress=progress,
+            past=(lambda: contests_module.choose(listed, now, past=True)) if alone else None,
+        )
+        if picked is not None:
+            _contest_action(*picked)
         return
-    ui.console.print(views.contests_table(upcoming, time.time()))
+    _contests_table(found[:count], len(found), now, progress, alone, ics_path)
+
+
+def _progress_loader(handle: str) -> Callable[[], dict[int, contests_module.Progress] | None]:
+    """A function giving handle's progress by contest, read on its first call
+    only (None without a handle)."""
+
+    @functools.cache
+    def load() -> dict[int, contests_module.Progress] | None:
+        if not handle:
+            return None
+        c = client()
+        with ui.status(f"Reading {handle}'s submissions..."):
+            indexes = contests_module.problem_indexes(c.problemset())
+            return contests_module.progress_of(c.tried(handle), indexes)
+
+    return load
+
+
+def _contests_table(
+    shown: list[Contest],
+    found: int,
+    now: float,
+    progress: Callable[[], dict[int, contests_module.Progress] | None],
+    alone: bool,
+    ics_path: str | None,
+) -> None:
+    """cf contests without a terminal: the first contests found as a table
+    (with your progress in those that began), and the calendar file."""
+    if not shown:
+        ui.plain("No contest is scheduled right now." if alone else "No contest matches that.")
+        return
+    began = any(contests_module.state(c, now) != contests_module.UPCOMING for c in shown)
+    mine = progress() if began else None
+    if began and mine is None:
+        ui.dim("Not logged in: your progress isn't shown (or give --handle).")
+    ui.console.print(views.contests_table(shown, now, mine))
+    if found > len(shown):
+        ui.dim(f"{found - len(shown)} more: -n {found} shows them all")
     if ics_path:
+        coming = [c for c in shown if contests_module.state(c, now) != contests_module.FINISHED]
         Path(ics_path).write_text(
-            views.to_ics(upcoming, c.host, time.time()), encoding="utf-8", newline=""
+            views.to_ics(coming, client().host, now), encoding="utf-8", newline=""
         )
         ui.green(f"Saved them to {ics_path}: import it into your calendar")
+
+
+def _contest_action(contest: Contest, action: browse.Action) -> None:
+    """Do what was picked in cf contests' menu, as its command would, after
+    a line that says which contest it was (the menu leaves nothing behind)."""
+    ui.line(
+        ("› ", "cyan bold"),
+        (f"{contest.id} {contest.name}", "bold"),
+        (" → ", "cyan"),
+        (action.command, ""),
+    )
+    target = Target("contest", str(contest.id))
+    if action.key == "get":
+        set_up(target, starter_language())
+    elif action.key == "problems":
+        show_problems(target)
+    elif action.key == "open":
+        _open((target.contest,), False, False)
+    elif action.key == "race":
+        race_to(target, starter_language())
+    elif action.key == "virtual":
+        open_url(target.virtual_url(settings().host))
 
 
 def _open(specs: tuple[str, ...], standings: bool, last: bool) -> None:
