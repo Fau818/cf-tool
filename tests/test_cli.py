@@ -891,6 +891,18 @@ def test_contests_unplayed_and_unsolved(contest_list):
     assert contest_list.asked_for == ["tourist", "jiangly"]
 
 
+def test_contests_listed_when_progress_cannot_be_read(contest_list):
+    def tried(handle):
+        raise CFError("Codeforces API: Call limit exceeded")
+
+    contest_list.tried = tried
+    result = run("contests")
+    assert result.exit_code == 0 and "Kotlin Heroes" in result.output
+    assert "tourist's progress isn't shown: Codeforces API: Call limit" in result.output
+    result = run("contests", "--unsolved")  # NOTE: needs it
+    assert result.exit_code == 1 and "Call limit exceeded" in result.output
+
+
 def test_contests_without_a_handle(contest_list):
     contest_list.session.handle = ""
     result = run("contests", "--past")
@@ -983,6 +995,12 @@ def test_contests_menu_escape_goes_back_then_out(contests_menu):
         "Past contests · tourist",  # NOTE: Esc: back to the first level
         "Codeforces contests · tourist",  # NOTE: Esc: out
     ]
+
+
+def test_contests_menu_reads_no_progress_it_wont_show(contests_menu, contest_list):
+    contests_menu["answers"] = [ui.Canceled]
+    assert run("contests", "-t", "div3").exit_code == 0  # NOTE: upcoming only
+    assert contest_list.asked_for == []
 
 
 def test_contests_menu_gets_and_races(contests_menu, home):

@@ -246,10 +246,21 @@ def test_a_label_too_long_for_the_line_is_cut_but_still_found(monkeypatch):
         (ui.row(name, "Nov 3 2026", "0/8"), 2268)
     ]
     laid = [label.split("\x1f")[0] for label in ui._laid_out([label for label, _ in rows])]
-    assert laid[1].endswith("…") and len(laid[0]) == len(laid[1]) == 60 - 15 - 12
+    assert laid[1].endswith("…") and len(laid[0]) == len(laid[1]) == 60 - 15 - 10
     answer, control = run_menu(monkeypatch, "olympiad\r", choices=rows, search=True)
     assert answer == 2268  # NOTE: typing searches the whole label
     assert control.get_pointed_at().title == name  # NOTE: the answer line shows it whole
+
+
+def test_settings_fit_on_80_columns_uncut(monkeypatch):
+    from rich.console import Console
+
+    monkeypatch.setattr(ui, "console", Console(width=80))
+    rows = [
+        ui.row("Language for new problems", "C++"),
+        ui.row("Submitted as", "GNU G++20 13.2 (64 bit, winlibs)", "recommended"),
+    ]
+    assert "…" not in "".join(ui._laid_out(rows))  # NOTE: the whole line is 80 wide
 
 
 def test_marks_survive_an_output_without_them():

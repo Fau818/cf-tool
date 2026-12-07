@@ -46,6 +46,7 @@ LIST = [
     contest(2298, "Educational Codeforces Round 197 (Rated for Div. 2)", NOW - HOUR, "CODING"),
     contest(2297, "Kotlin Heroes: Practice 15", NOW - 86400, "CODING", 7 * 86400),
     contest(2296, "Started since the list was read", NOW - 60, "BEFORE"),
+    contest(2295, "Over since the list was read", NOW - 3 * HOUR, "CODING"),
     contest(1, "Codeforces Beta Round #1", NOW - 9e8, "PENDING_SYSTEM_TEST"),
 ]
 
@@ -58,6 +59,7 @@ def test_states():
     states = {c.id: contests.state(c, NOW) for c in LIST}
     assert states[2300] == UPCOMING and states[2298] == RUNNING and states[2283] == FINISHED
     assert states[2296] == RUNNING  # NOTE: started since the list was read
+    assert states[2295] == FINISHED  # NOTE: ended since
     assert states[1] == FINISHED  # NOTE: system testing counts as over
 
 
@@ -67,7 +69,7 @@ def test_by_default_upcoming_then_running():
 
 
 def test_past_newest_first():
-    assert ids(contests.choose(LIST, NOW, past=True)) == [2290, 2289, 2283, 1]
+    assert ids(contests.choose(LIST, NOW, past=True)) == [2295, 2290, 2289, 2283, 1]
 
 
 def test_words_search_every_contest():
@@ -76,6 +78,7 @@ def test_words_search_every_contest():
     assert ids(contests.choose(LIST, NOW, words=["1090", "div."])) == [2290, 2289]
     assert ids(contests.choose(LIST, NOW, words=["2289"])) == [2289]  # NOTE: its number
     assert ids(contests.choose(LIST, NOW, words=["round"], past=True)) == [2290, 2289, 2283, 1]
+    assert ids(contests.choose(LIST, NOW, words=["over since"])) == [2295]
     assert contests.choose(LIST, NOW, words=["zzzz"]) == []
 
 
@@ -83,7 +86,7 @@ def test_tags_as_in_cf_pick():
     assert ids(contests.choose(LIST, NOW, past=True, tags=["div2"])) == [2290, 2283]
     assert ids(contests.choose(LIST, NOW, past=True, tags=["div2", "!edu"])) == [2290]
     assert ids(contests.choose(LIST, NOW, tags=["Div1", "div2"])) == [2300]
-    assert ids(contests.choose(LIST, NOW, past=True, tags=["!div1", "!div2"])) == [1]
+    assert ids(contests.choose(LIST, NOW, past=True, tags=["!div1", "!div2"])) == [2295, 1]
     assert contests.split_tags(t for t in ["dp", "!math"]) == ({"dp"}, {"math"})
 
 
@@ -132,7 +135,7 @@ def test_unplayed_and_unsolved():
         2298: Progress(1, 7, True),  # NOTE: running: never listed for these
     }
     unplayed = contests.choose(LIST, NOW, which="unplayed", progress=progress)
-    assert ids(unplayed) == [2289]
+    assert ids(unplayed) == [2295, 2289]
     unsolved = contests.choose(LIST, NOW, which="unsolved", progress=progress)
     assert ids(unsolved) == [2283, 1]  # NOTE: 1's total isn't known: a submission counts
     assert ids(contests.choose(LIST, NOW, which="unsolved", tags=["edu"], progress=progress)) == [

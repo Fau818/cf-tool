@@ -84,7 +84,8 @@ def _pick(
         ui.plain("No contest matches that.")
         return None
     by_id = {contest.id: contest for contest in found}
-    rows = _rows(found, now, progress())
+    began = any(contests.state(contest, now) != contests.UPCOMING for contest in found)
+    rows = _rows(found, now, progress() if began else None)
     last = found[0].id
     while True:
         try:

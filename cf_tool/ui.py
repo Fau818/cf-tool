@@ -250,8 +250,8 @@ def _laid_out(labels: Sequence[str]) -> list[str]:
         (cell_len(value) + (cell_len(note) + 2 if note else 0) for _, value, note, _ in rows),
         default=0,
     )
-    # NOTE: room for the pointer, a shortcut ("12) ") and the gaps
-    width = min(longest, max(console.width - tail - 12, 24))
+    # NOTE: room for the pointer " ❯ ", a shortcut "1) ", the gap and a spare column
+    width = min(longest, max(console.width - tail - 10, 24))
     laid = []
     for label in labels:
         if _FIELD in label:

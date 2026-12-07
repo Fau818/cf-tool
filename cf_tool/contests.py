@@ -25,11 +25,15 @@ KINDS = {
 
 
 def state(contest: Contest, now: float) -> str:
-    """UPCOMING, RUNNING or FINISHED, by the API's phase (a contest the list
-    still has before its start, but whose start has passed, is running)."""
-    if contest.phase == "BEFORE":
-        return UPCOMING if contest.start > now else RUNNING
-    return RUNNING if contest.phase == "CODING" else FINISHED
+    """UPCOMING, RUNNING or FINISHED, by the API's phase. The list is kept
+    for half an hour, so a contest it still has before its start whose start
+    has passed is running, and one it has running whose end has passed is over."""
+    end = contest.start + contest.duration
+    if contest.phase == "BEFORE" and contest.start > now:
+        return UPCOMING
+    if contest.phase in ("BEFORE", "CODING") and end > now:
+        return RUNNING
+    return FINISHED
 
 
 def kinds(name: str) -> set[str]:

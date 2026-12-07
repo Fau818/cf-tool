@@ -420,7 +420,7 @@ def contests(
     now = time.time()
     with ui.status("Reading the contests..."):
         listed = c.contests()
-    progress = _progress_loader(handle)
+    progress = _progress_loader(handle, required=bool(which))
     found = contests_module.choose(
         listed,
         now,
@@ -448,18 +448,27 @@ def contests(
     _contests_table(found[:count], len(found), now, progress, alone, ics_path)
 
 
-def _progress_loader(handle: str) -> Callable[[], dict[int, contests_module.Progress] | None]:
+def _progress_loader(
+    handle: str, required: bool = False
+) -> Callable[[], dict[int, contests_module.Progress] | None]:
     """A function giving handle's progress by contest, read on its first call
-    only (None without a handle)."""
+    only; None without a handle, or when it can't be read and isn't required
+    (the contests are listed all the same)."""
 
     @functools.cache
     def load() -> dict[int, contests_module.Progress] | None:
         if not handle:
             return None
         c = client()
-        with ui.status(f"Reading {handle}'s submissions..."):
-            indexes = contests_module.problem_indexes(c.problemset())
-            return contests_module.progress_of(c.tried(handle), indexes)
+        try:
+            with ui.status(f"Reading {handle}'s submissions..."):
+                indexes = contests_module.problem_indexes(c.problemset())
+                return contests_module.progress_of(c.tried(handle), indexes)
+        except CFError as e:
+            if required:
+                raise
+            ui.warn(f"{handle}'s progress isn't shown: {e}")
+            return None
 
     return load
 
