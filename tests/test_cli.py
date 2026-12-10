@@ -817,6 +817,255 @@ def test_contests(home, monkeypatch):
     assert "BEGIN:VCALENDAR" in (home["work"] / "rounds.ics").read_text()
 
 
+DAY = 86400
+ROUND_196 = "Codeforces Round 196 (Rated for Div. 2)"
+
+
+@pytest.fixture
+def contest_list(home):
+    """A contest list with one contest of each state, and tourist's progress."""
+    now = int(time.time())
+    fake = home["client"]
+    fake.contests = lambda: [
+        pages.Contest(2300, "Codeforces Round (Div. 3)", now + 3 * 3600, 7200, "BEFORE"),
+        pages.Contest(2298, "Kotlin Heroes: Practice 15", now - DAY, 7 * DAY, "CODING"),
+        pages.Contest(2283, f"Educational {ROUND_196}", now - 9 * DAY, 7200, "FINISHED"),
+        pages.Contest(2290, "Codeforces Round 1090 (Div. 2)", now - 3 * DAY, 7200, "FINISHED"),
+        pages.Contest(2289, "Codeforces Round 1090 (Div. 1)", now - 3 * DAY, 7200, "FINISHED"),
+    ]
+    fake.problemset = lambda: [
+        pages.ProblemsetProblem(contest, index, "", None, ())
+        for contest, indexes in ((2283, "ABCDEFG"), (2290, "ABCDEF"), (2289, "ABCDEF"))
+        for index in indexes
+    ]
+    fake.asked_for = []
+
+    def tried(handle):
+        fake.asked_for.append(handle)
+        return {
+            2283: pages.Tried({"A", "B", "C"}, {"A", "B", "C", "D"}),
+            2289: pages.Tried(set("ABCDEF"), set("ABCDEF")),
+            2298: pages.Tried({"A"}, {"A"}),
+        }
+
+    fake.tried = tried
+    return fake
+
+
+def test_contests_on_now_and_coming_up(contest_list):
+    result = run("contests")
+    assert result.exit_code == 0, result.output
+    assert "Codeforces Round (Div. 3)" in result.output and "Kotlin Heroes" in result.output
+    assert "Educational" not in result.output  # NOTE: over
+    assert " left " in result.output and "1/?" in result.output  # NOTE: running: time left
+    assert contest_list.asked_for == ["tourist"]  # NOTE: user.status, once
+
+
+def test_contests_past_with_progress(contest_list):
+    result = run("contests", "--past", "-n", "2")
+    assert result.exit_code == 0, result.output
+    lines = [line for line in result.output.splitlines() if "Round" in line]
+    assert "2290" in lines[0] and "2289" in lines[1] and len(lines) == 2  # NOTE: newest first
+    assert "6/6" in lines[1] and "–" in lines[0]
+    assert str(time.localtime().tm_year - (time.localtime().tm_yday <= 3)) in lines[0]
+    assert "1 more: -n 3 shows them all" in result.output and " in " not in result.output
+
+
+def test_contests_by_words_and_kinds(contest_list):
+    result = run("contests", "edu", "196")
+    assert result.exit_code == 0 and "2283" in result.output and "3/7" in result.output
+    assert "2290" not in result.output
+    result = run("contests", "--past", "-t", "div2", "-t", "!edu")
+    assert "2290" in result.output and "2283" not in result.output and "2289" not in result.output
+    result = run("contests", "-t", "div5")
+    assert result.exit_code == 2 and "none of div1, div2" in result.output
+    result = run("contests", "zzzz")
+    assert result.exit_code == 0 and "No contest matches that." in result.output
+
+
+def test_contests_unplayed_and_unsolved(contest_list):
+    result = run("contests", "--unplayed")
+    assert result.exit_code == 0 and "2290" in result.output and "2283" not in result.output
+    result = run("contests", "--unsolved", "--handle", "jiangly")
+    assert "2283" in result.output and "2289" not in result.output and "2290" not in result.output
+    assert contest_list.asked_for == ["tourist", "jiangly"]
+
+
+def test_contests_listed_when_progress_cannot_be_read(contest_list):
+    def tried(handle):
+        raise CFError("Codeforces API: Call limit exceeded")
+
+    contest_list.tried = tried
+    result = run("contests")
+    assert result.exit_code == 0 and "Kotlin Heroes" in result.output
+    assert "tourist's progress isn't shown: Codeforces API: Call limit" in result.output
+    result = run("contests", "--unsolved")  # NOTE: needs it
+    assert result.exit_code == 1 and "Call limit exceeded" in result.output
+
+
+def test_contests_without_a_handle(contest_list):
+    contest_list.session.handle = ""
+    result = run("contests", "--past")
+    assert result.exit_code == 0 and "Not logged in: your progress isn't shown" in result.output
+    assert "solved" not in result.output and contest_list.asked_for == []
+    for which in ("--unplayed", "--unsolved"):
+        result = run("contests", which)
+        assert result.exit_code == 1 and "run cf login, or give --handle" in result.output
+
+
+@pytest.mark.parametrize(
+    "args,message",
+    [
+        (["--unplayed", "--unsolved"], "not both"),
+        (["--ics", "x.ics", "--past"], "not with --past"),
+        (["--ics", "x.ics", "--unplayed"], "not with --past"),
+    ],
+)
+def test_contests_options_that_clash(contest_list, args, message):
+    result = run("contests", *args)
+    assert result.exit_code == 1 and message in result.output
+
+
+def test_contests_ics_has_the_ones_to_come(contest_list, monkeypatch):
+    monkeypatch.setattr(ui, "interactive", lambda: True)  # NOTE: --ics: a table all the same
+    result = run("contests", "round", "--ics", "rounds.ics")
+    assert result.exit_code == 0, result.output
+    ics = (contest_list.session.path.parent / "work" / "rounds.ics").read_text()
+    assert "Codeforces Round (Div. 3)" in ics and "1090" not in ics  # NOTE: over: left out
+
+
+def test_contests_never_ask_without_a_terminal(contest_list, monkeypatch):
+    def select(*args, **kwargs):
+        raise AssertionError("a menu without a terminal")
+
+    monkeypatch.setattr(ui, "select", select)
+    assert run("contests").exit_code == 0 and run("contests", "--past").exit_code == 0
+
+
+@pytest.fixture
+def contests_menu(contest_list, monkeypatch):
+    """cf contests' menu, answered from record["answers"] (as in menu)."""
+    record = {"answers": [], "asked": []}
+
+    def select(message, choices, *, default=None, search=False):
+        options = [c for c in choices if not isinstance(c, ui.Heading)]
+        record["asked"].append((message, [label for label, _ in options], search))
+        answer = record["answers"].pop(0)
+        if answer is ui.Canceled:
+            raise ui.Canceled()
+        return answer(message, options) if callable(answer) else answer
+
+    monkeypatch.setattr(ui, "interactive", lambda: True)
+    monkeypatch.setattr(ui, "select", select)
+    return record
+
+
+def test_contests_menu_past_then_virtual(contests_menu, home):
+    contests_menu["answers"] = [by_label("Past contests"), "", 2283, by_label("virtual")]
+    result = run("contests")
+    assert result.exit_code == 0, result.output
+    asked = contests_menu["asked"]
+    (first, rows, filtered), _, (past, past_rows, past_filtered), (_, actions, _) = asked
+    assert first == "Codeforces contests · tourist" and not filtered and past_filtered
+    assert rows[0].startswith("2300  Codeforces Round (Div. 3)\x1f")
+    assert rows[-1] == "Past contests…" and len(past_rows) == 3
+    assert past_rows[2].split("\x1f")[2:] == ["3/7", ui.WARNING]
+    assert past_rows[1].split("\x1f")[2:] == ["6/6", ui.SUCCESS]
+    assert [label.split("\x1f")[:2] for label in actions] == [
+        ["Get its problems", "cf get 2283"],
+        ["List its problems", "cf problems 2283"],
+        ["Open in the browser", "cf open 2283"],
+        ["Start a virtual contest in the browser", f"{HOST}/contest/2283/virtual"],
+    ]
+    assert f"› 2283 Educational Codeforces Round 196 (Rated for Div. 2) → {HOST}" in result.output
+    assert home["opened"] == [f"{HOST}/contest/2283/virtual"]
+
+
+def test_contests_menu_escape_goes_back_then_out(contests_menu):
+    esc = ui.Canceled
+    contests_menu["answers"] = [by_label("Past contests"), "unplayed", 2290, esc, esc, esc, esc]
+    result = run("contests")
+    assert result.exit_code == 0 and "Canceled" not in result.output
+    titles = [message for message, _, _ in contests_menu["asked"]]
+    assert titles == [
+        "Codeforces contests · tourist",
+        "Past contests · tourist",  # NOTE: which of them
+        "Past contests · not attempted · tourist",
+        "2290 Codeforces Round 1090 (Div. 2)",  # NOTE: Esc: back to the list
+        "Past contests · not attempted · tourist",  # NOTE: Esc: back to which of them
+        "Past contests · tourist",  # NOTE: Esc: back to the first level
+        "Codeforces contests · tourist",  # NOTE: Esc: out
+    ]
+
+
+def test_contests_menu_narrows_the_past_by_your_progress(contests_menu):
+    lists = {}
+
+    def remember(which):
+        def answer(message, options):
+            lists[which] = [value for _, value in options]
+            raise ui.Canceled()  # NOTE: back to which of them
+
+        return answer
+
+    esc = ui.Canceled
+    contests_menu["answers"] = [by_label("Past contests")]
+    for which in ("", "solved", "unsolved", "unplayed"):
+        contests_menu["answers"] += [which, remember(which)]
+    contests_menu["answers"] += [esc, esc]
+    assert run("contests").exit_code == 0
+    assert lists == {
+        "": [2290, 2289, 2283],
+        "solved": [2289],
+        "unsolved": [2283],
+        "unplayed": [2290],
+    }
+    message, rows, filtered = contests_menu["asked"][1]
+    assert message == "Past contests · tourist" and not filtered
+    assert [row.split("\x1f") for row in rows] == [
+        ["All", "3", "", ""],
+        ["Solved", "1", "every problem solved", ui.SUCCESS],
+        ["Attempted", "1", "submitted, not all solved", ui.WARNING],
+        ["Not attempted", "1", "never submitted", ui.MUTED],
+    ]
+
+
+def test_contests_menu_without_a_handle_lists_every_past_contest(contests_menu, contest_list):
+    contest_list.session.handle = ""
+    contests_menu["answers"] = [by_label("Past contests"), ui.Canceled, ui.Canceled]
+    assert run("contests").exit_code == 0
+    titles = [message for message, _, _ in contests_menu["asked"]]
+    assert titles[1] == "Past contests · not logged in" and contests_menu["asked"][1][2]
+
+
+def test_contests_menu_reads_no_progress_it_wont_show(contests_menu, contest_list):
+    contests_menu["answers"] = [ui.Canceled]
+    assert run("contests", "-t", "div3").exit_code == 0  # NOTE: upcoming only
+    assert contest_list.asked_for == []
+
+
+def test_contests_menu_gets_and_races(contests_menu, home):
+    python_language()
+    home["client"].problems["contest 2283"] = [problem("2283", "A", ("1\n", "2\n"))]
+    contests_menu["answers"] = [2283, by_label("Get its")]
+    result = run("contests", "edu")
+    assert result.exit_code == 0, result.output
+    assert contests_menu["asked"][0][2] is True  # NOTE: with words: filtered as you type
+    assert (
+        "› 2283 Educational Codeforces Round 196 (Rated for Div. 2) → cf get 2283" in result.output
+    )
+    assert (home["work"] / "2283" / "a" / "tests" / "1.in").exists()
+    home["client"].problems["contest 2300"] = [problem("2300", "A", ("1\n", "2\n"))]
+    contests_menu["answers"] = [2300, by_label("Count down")]
+    result = run("contests")
+    assert result.exit_code == 0, result.output
+    assert "→ cf race 2300" in result.output and home["opened"] == [f"{HOST}/contest/2300/problems"]
+
+
+def test_list_is_still_problems():
+    assert "A contest's problems" in run("list", "--help").output
+
+
 def test_pick(home):
     home["client"].problemset = lambda: [
         pages.ProblemsetProblem(4, "A", "Watermelon", 800, ("math",))
@@ -914,6 +1163,11 @@ def _helps(args: list[str], incomplete: str) -> list[str]:
 
 def test_complete_commands():
     assert _completions([], "su") == ["submit"]
+
+
+def test_complete_contest_kinds():
+    assert _completions(["contests", "-t"], "d") == ["div1", "div2", "div3", "div4"]
+    assert _completions(["contests", "--past", "-t"], "!e") == ["!edu"]
 
 
 def test_complete_problems_and_tests(contest, monkeypatch):

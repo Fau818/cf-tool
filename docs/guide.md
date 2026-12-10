@@ -6,6 +6,7 @@ command.
 - [On disk](#on-disk)
 - [Testing](#testing)
 - [Submitting](#submitting)
+- [Contests](#contests)
 - [Settings](#settings)
 - [Logging in](#logging-in)
 - [With other tools](#with-other-tools)
@@ -80,6 +81,30 @@ prints it under the verdict: what the checker said, the input, your output and t
 `cf test` runs it from then on. `cf status <submission id>` does the same for an earlier
 submission. When Python runs over a limit, cf suggests PyPy, which is usually several times
 faster on Codeforces.
+
+## Contests
+
+`cf contests` lists the contests on now and coming up. Words search every contest, their
+number and name (`cf contests edu 196`), and `--past` lists the ones over, newest first.
+`-t` picks a kind as `cf pick -t` does: `div1` to `div4`, `edu` or `global`, read off the
+name, so a "Div. 1 + Div. 2" round is both; `!edu` leaves one out. Contests of no kind (Good
+Bye, Kotlin Heroes, ...) are found by their words.
+
+Once you're logged in (or with `--handle`), each contest that began shows how many of its
+problems you solved, practice after the contest included: green when you solved them all,
+yellow for some, grey for none (`0/7` after a submission, `–` without one; `?` when the
+problemset doesn't have the contest's problems). To pick a virtual contest,
+`cf contests --unplayed -t div2` lists the Div. 2 rounds you never submitted to, and
+`--unsolved` those you didn't finish.
+
+In a terminal, the contests come as a menu: type to filter by words, Enter picks one, Esc
+goes back. On its first level, `Past contests…` lists the ones over: all of them, or, when
+it knows whose progress to show, those you solved, attempted or never attempted. Each action shows
+the command that does the same: get its problems (`cf get`), list them (`cf problems`),
+open it (`cf open`), count down to one coming up (`cf race`), or start a virtual one in the
+browser, where Codeforces asks for the start time and the rules: confirm them there.
+Without a terminal it is a table of the first 20 (`-n` for more), and `--ics FILE` saves
+the ones to come as a calendar file.
 
 ## Settings
 

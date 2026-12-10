@@ -22,6 +22,7 @@ from rich.text import Text
 
 from cf_tool import languages, paths, ui, views
 from cf_tool.codeforces import pages
+from cf_tool.contests import split_tags, tags_fit
 from cf_tool.codeforces.gateway import Gateway
 from cf_tool.codeforces.http import Uncertain, is_cloudflare_cookie
 from cf_tool.codeforces.session import LAST_KEYS, Session
@@ -403,17 +404,14 @@ class Client:
         return data["result"]
 
     def contests(self) -> list[pages.Contest]:
-        """Contests that haven't started yet, soonest first."""
+        """Every contest (not gym's): upcoming, running and over. The list is
+        kept for half an hour, in the file Tab completion reads too."""
         result = _cached(
             paths.STATE_DIR / "contests.json",
             CONTESTS_MAX_AGE,
             lambda: self.api("contest.list?gym=false"),
         )
-        now = time.time()
-        upcoming = [
-            c for c in pages.parse_contests(result) if c.phase == "BEFORE" and c.start > now
-        ]
-        return sorted(upcoming, key=lambda c: c.start)
+        return pages.parse_contests(result)
 
     def problemset(self) -> list[pages.ProblemsetProblem]:
         """Every problem of the problemset."""
@@ -427,6 +425,10 @@ class Client:
     def solved(self, handle: str) -> set[tuple[int, str]]:
         """(contest id, index) of the problems handle has solved."""
         return pages.parse_solved(self.api(f"user.status?handle={handle}"))
+
+    def tried(self, handle: str) -> dict[int, pages.Tried]:
+        """handle's problems by contest id: those solved, those submitted to."""
+        return pages.parse_tried(self.api(f"user.status?handle={handle}"))
 
     def languages(self) -> tuple[dict[str, str], bool]:
         """(id -> name, is_live): the submit form's list when logged in, else
@@ -508,14 +510,13 @@ def pick_problem(
     - not solved yet, and not a joke (*special) unless that tag is asked for
     - rated from low to high, when given (unrated problems are then out)
     - tagged with every tag given, and with no tag given as "!tag" either"""
-    wanted = {tag for tag in tags if not tag.startswith("!")}
-    avoided = {tag[1:] for tag in tags if tag.startswith("!")} | ({"*special"} - wanted)
+    wanted, avoided = split_tags(tags)
+    avoided |= {"*special"} - wanted
     pool = [
         p
         for p in problems
         if (p.contest_id, p.index) not in solved
-        and wanted <= set(p.tags)
-        and not avoided & set(p.tags)
+        and tags_fit(set(p.tags), wanted, avoided)
         and (low is None or (p.rating is not None and low <= p.rating <= (high or low)))
     ]
     return ((rng or random).choice(pool) if pool else None), len(pool)

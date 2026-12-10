@@ -1,5 +1,5 @@
 """Parser tests: hand-written snippets plus pages trimmed from the live site
-(tests/fixtures, fetched 2026-10-12)."""
+(tests/fixtures, fetched 2026-10-12; user_status.json 2026-12-07)."""
 
 from pathlib import Path
 
@@ -501,6 +501,26 @@ def test_parse_contests():
         {"id": 9, "name": "No start time yet", "phase": "BEFORE"},
     ]
     assert parse_contests(result) == [Contest(2278, "Round", 100, 60, "BEFORE")]
+
+
+def test_parse_tried():
+    import json
+
+    from cf_tool.codeforces.pages import parse_solved, parse_tried
+
+    # NOTE: user.status trimmed (2026-12-07): 2279's A-E accepted in the
+    # \     contest (E after a wrong answer), 920F accepted in practice, and
+    # \     1883A's compilation error, in practice
+    result = json.loads(fixture("user_status.json"))["result"]
+    tried = parse_tried(result)
+    assert {contest: (t.solved, t.submitted) for contest, t in tried.items()} == {
+        2279: ({"A", "B", "C", "D", "E"}, {"A", "B", "C", "D", "E"}),
+        920: ({"F"}, {"F"}),
+        1883: (set(), {"A"}),
+    }
+    assert parse_solved(result) == {(2279, i) for i in "ABCDE"} | {(920, "F")}
+    odd = [{"verdict": "OK", "problem": {"index": "A"}}, "?", {"problem": None}]
+    assert parse_tried(odd) == {}  # NOTE: acmsguru's have no contestId
 
 
 def test_any_case_means_letter_case_only():

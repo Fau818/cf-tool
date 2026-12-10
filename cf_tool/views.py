@@ -19,6 +19,7 @@ from rich.text import Text
 
 from cf_tool import ui
 from cf_tool.codeforces.pages import Contest, ProblemRow, Submission, TestDetail
+from cf_tool.contests import FINISHED, RUNNING, UPCOMING, Progress, state
 from cf_tool.workspace import Cases
 
 HEADER = f"bold {ui.ACCENT}"
@@ -100,6 +101,12 @@ def _when(moment: float) -> str:
     return f"{_DAYS[local.weekday()]} {_MONTHS[local.month - 1]} {local.day} {local:%H:%M}"
 
 
+def _date(moment: float) -> str:
+    """A day in local time, with its year: "Sat Nov 1 2025"."""
+    local = datetime.fromtimestamp(moment)
+    return f"{_DAYS[local.weekday()]} {_MONTHS[local.month - 1]} {local.day} {local.year}"
+
+
 def _until(seconds: float) -> str:
     """A wait in words: "35 min", "5 h 12 min", "3 days 4 h"."""
     minutes = max(0, int(seconds // 60))
@@ -118,19 +125,45 @@ def _length(seconds: int) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}"
 
 
-def contests_table(contests: list[Contest], now: float) -> Table:
-    """Upcoming contests (`cf contests`), soonest first."""
+def contest_times(contest: Contest, now: float) -> tuple[str, str]:
+    """When a contest starts, and how long until it starts or ends: "Sat Nov
+    1 14:35" and "2 days 3 h" when upcoming, "1 h 5 min left" while running;
+    over, its date with the year, and ""."""
+    at = state(contest, now)
+    if at == UPCOMING:
+        return _when(contest.start), _until(contest.start - now)
+    if at == RUNNING:
+        return _when(contest.start), f"{_until(contest.start + contest.duration - now)} left"
+    return _date(contest.start), ""
+
+
+def contest_when(contest: Contest, now: float) -> str:
+    """When a contest is, in a few words (cf contests' menu)."""
+    starts, until = contest_times(contest, now)
+    at = state(contest, now)
+    return f"{starts}, in {until}" if at == UPCOMING else until if at == RUNNING else starts
+
+
+def contests_table(
+    contests: list[Contest], now: float, progress: dict[int, Progress] | None = None
+) -> Table:
+    """Contests (`cf contests`): upcoming ones with when they start, running
+    ones with the time left, those over with their date; with progress, how
+    many problems you solved in each one that began."""
+    over = all(state(contest, now) == FINISHED for contest in contests)
+    columns = ["#", "contest", "starts", *([] if over else ["in"]), "length"]
     table = Table(box=box.ROUNDED, border_style=ui.MUTED, header_style=HEADER)
-    for column in ("#", "contest", "starts", "in", "length"):
+    for column in columns + (["solved"] if progress is not None else []):
         table.add_column(column, no_wrap=column != "contest")
     for contest in contests:
-        table.add_row(
-            str(contest.id),
-            Text(contest.name),
-            _when(contest.start),
-            _until(contest.start - now),
-            _length(contest.duration),
-        )
+        starts, until = contest_times(contest, now)
+        cells: list[RenderableType] = [str(contest.id), Text(contest.name), starts]
+        cells += ([] if over else [until]) + [_length(contest.duration)]
+        if progress is not None:
+            mine = progress.get(contest.id, Progress())
+            began = state(contest, now) != UPCOMING
+            cells.append(Text(mine.text, style=mine.color) if began else Text(""))
+        table.add_row(*cells)
     return table
 
 
